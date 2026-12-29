@@ -27,7 +27,7 @@ from utilities.gears_ratio_settings import (
 
 SMTP_SERVER = "smtp.gmail.com"
 SMTP_PORT = 465
-MAX_APPLICATIONS_PER_RUN = 30
+MAX_APPLICATIONS_PER_RUN = 101
 RATE_LIMIT_SECONDS = 40
 
 
@@ -157,9 +157,6 @@ def send_summary_email(status, stats, details, start_time):
     mode = "DRY RUN" if stats['dry_run'] else "LIVE"
     subject = f"Job Application [{status}] ({mode}): {stats['sent']} Sent, {stats['failed']} Failed - {end_time.strftime('%Y-%m-%d')}"
 
-    map_text = generate_global_map(html=False)
-    map_html = generate_global_map(html=True)
-
     body = (
         "Job Application Run Report\n"
         "=================================================================\n"
@@ -194,7 +191,6 @@ def send_summary_email(status, stats, details, start_time):
         "\n\n"
     )
 
-    body += map_text
     body += f"\nDetails by Lead [{stats['queue_total']}]\n"
     body += "-----------------------------------------------------------------\n"
 
@@ -216,7 +212,13 @@ def send_summary_email(status, stats, details, start_time):
     elif stats['sent'] > 0:
         body += "\nSuccessful leads marked as APPLIED in the Database.\n"
 
-    body += "\nThis is an automated report from Jobscr Behemoth Vacancy Mailer.\n\n\n\nPowered by ninesoftstudio"
+    # ==========================================
+    # MOVE THE MAP TO THE BOTTOM, JUST BEFORE SIGN-OFF
+    # ==========================================
+    map_text = generate_global_map(html=False)
+    body += "\n" + map_text + "\n"
+
+    body += "\nThis is an automated report from Jobscr Behemoth Vacancy Mailer.\n\n\n\nPowered by ninesoftlabs"
 
     msg = EmailMessage()
     msg['Subject'] = subject
@@ -224,8 +226,24 @@ def send_summary_email(status, stats, details, start_time):
     msg['To'] = receiver
     
     msg.set_content(body)
-    html_body = body.replace(map_text, map_html)
-    msg.add_alternative(f"<div style='font-family: monospace; white-space: pre-wrap;'>{html_body}</div>", subtype='html')
+    
+    # ---------------------------------------------------------
+    # FIXED HTML ASSEMBLY: Separate text from the map image
+    # ---------------------------------------------------------
+    map_html, map_buffer = generate_global_map(html=True)
+    
+    # Remove the ASCII map from the text so we don't have it twice
+    text_only_body = body.replace(map_text, "")
+    
+    html_body = f"""
+    <div style="font-family: monospace; white-space: pre-wrap;">{text_only_body}</div>
+    <div style="margin-top: 20px; text-align: center;">{map_html}</div>
+    """
+    
+    msg.add_alternative(html_body, subtype='html')
+    
+    if map_buffer:
+        msg.add_attachment(map_buffer.getvalue(), maintype='image', subtype='png', cid='<global_map>', disposition='inline', filename='map.png')
 
     try:
         with smtplib.SMTP_SSL(SMTP_SERVER, SMTP_PORT) as smtp:
